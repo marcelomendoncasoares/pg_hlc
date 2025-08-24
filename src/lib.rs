@@ -1,8 +1,8 @@
+use chrono::{DateTime, Utc};
 use pgrx::prelude::*;
 use serde::{Deserialize, Serialize};
-use chrono::{DateTime, Utc};
-use std::sync::{Mutex, LazyLock};
 use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 
 ::pgrx::pg_module_magic!();
 
@@ -11,7 +11,8 @@ const MAX_COUNTER: i32 = 0xFFFF;
 const MAX_DRIFT_MINUTES: i64 = 1;
 
 // Global HLC instances per node with thread safety
-static GLOBAL_HLCS: LazyLock<Mutex<HashMap<String, HlcState>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static GLOBAL_HLCS: LazyLock<Mutex<HashMap<String, HlcState>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 // Internal state for each HLC node
 #[derive(Debug, Clone)]
@@ -74,12 +75,10 @@ impl Ord for HlcTimestamp {
 
         // Match Dart compareTo: compare dateTime first, then counter, then nodeId
         match self_dt.cmp(&other_dt) {
-            std::cmp::Ordering::Equal => {
-                match self.counter.cmp(&other.counter) {
-                    std::cmp::Ordering::Equal => self.node_id.cmp(&other.node_id),
-                    other => other,
-                }
-            }
+            std::cmp::Ordering::Equal => match self.counter.cmp(&other.counter) {
+                std::cmp::Ordering::Equal => self.node_id.cmp(&other.node_id),
+                other => other,
+            },
             other => other,
         }
     }
@@ -94,13 +93,11 @@ impl HlcTimestamp {
         }
 
         let node_id = parts[0].to_string();
-        let counter = i32::from_str_radix(parts[1], 16)
-            .map_err(|_| "Invalid counter format")?;
+        let counter = i32::from_str_radix(parts[1], 16).map_err(|_| "Invalid counter format")?;
         let date_time = parts[2].to_string();
 
         // Validate the datetime
-        DateTime::parse_from_rfc3339(&date_time)
-            .map_err(|_| "Invalid datetime format")?;
+        DateTime::parse_from_rfc3339(&date_time).map_err(|_| "Invalid datetime format")?;
 
         Ok(HlcTimestamp {
             date_time,
@@ -136,7 +133,11 @@ impl std::fmt::Display for HlcError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
             HlcError::ClockDrift { drift_minutes } => {
-                write!(f, "Clock drift of {} minutes exceeds maximum ({})", drift_minutes, MAX_DRIFT_MINUTES)
+                write!(
+                    f,
+                    "Clock drift of {} minutes exceeds maximum ({})",
+                    drift_minutes, MAX_DRIFT_MINUTES
+                )
             }
             HlcError::Overflow { counter } => {
                 write!(f, "Timestamp counter overflow: {}", counter)
@@ -178,9 +179,11 @@ fn hlc_zero(node_id: &str) -> HlcTimestamp {
 
 /// Create a new HLC timestamp from a specific date (Hlc.fromDate equivalent)
 #[pg_extern]
-fn hlc_from_date(date_time: &str, node_id: &str) -> Result<HlcTimestamp, Box<dyn std::error::Error + Send + Sync>> {
-    let dt = DateTime::parse_from_rfc3339(date_time)
-        .map_err(|_| "Invalid datetime format")?;
+fn hlc_from_date(
+    date_time: &str,
+    node_id: &str,
+) -> Result<HlcTimestamp, Box<dyn std::error::Error + Send + Sync>> {
+    let dt = DateTime::parse_from_rfc3339(date_time).map_err(|_| "Invalid datetime format")?;
     let dt_utc = dt.with_timezone(&Utc);
 
     let state = HlcState {
@@ -207,13 +210,18 @@ fn hlc_now(node_id: &str) -> HlcTimestamp {
 /// Parse an HLC string (Hlc.parse equivalent)
 #[pg_extern]
 fn hlc_parse(timestamp: &str) -> Result<HlcTimestamp, Box<dyn std::error::Error + Send + Sync>> {
-    HlcTimestamp::parse(timestamp)
-        .map_err(|e| Box::new(std::io::Error::new(std::io::ErrorKind::InvalidInput, e)) as Box<dyn std::error::Error + Send + Sync>)
+    HlcTimestamp::parse(timestamp).map_err(|e| {
+        Box::new(std::io::Error::new(std::io::ErrorKind::InvalidInput, e))
+            as Box<dyn std::error::Error + Send + Sync>
+    })
 }
 
 /// Increment the current timestamp (Hlc.increment equivalent)
 #[pg_extern]
-fn hlc_increment(node_id: &str, wall_time: Option<&str>) -> Result<HlcTimestamp, Box<dyn std::error::Error + Send + Sync>> {
+fn hlc_increment(
+    node_id: &str,
+    wall_time: Option<&str>,
+) -> Result<HlcTimestamp, Box<dyn std::error::Error + Send + Sync>> {
     let mut current_state = get_or_create_hlc_state(node_id);
 
     // Get wall time
@@ -240,12 +248,14 @@ fn hlc_increment(node_id: &str, wall_time: Option<&str>) -> Result<HlcTimestamp,
     let drift = date_time_new.signed_duration_since(wall_time);
     if drift.num_minutes() > MAX_DRIFT_MINUTES {
         return Err(Box::new(HlcError::ClockDrift {
-            drift_minutes: drift.num_minutes()
+            drift_minutes: drift.num_minutes(),
         }));
     }
 
     if counter_new > MAX_COUNTER {
-        return Err(Box::new(HlcError::Overflow { counter: counter_new }));
+        return Err(Box::new(HlcError::Overflow {
+            counter: counter_new,
+        }));
     }
 
     // Update state
@@ -258,7 +268,11 @@ fn hlc_increment(node_id: &str, wall_time: Option<&str>) -> Result<HlcTimestamp,
 
 /// Merge with remote timestamp (Hlc.merge equivalent)
 #[pg_extern]
-fn hlc_merge(local_node_id: &str, remote: HlcTimestamp, wall_time: Option<&str>) -> Result<HlcTimestamp, Box<dyn std::error::Error + Send + Sync>> {
+fn hlc_merge(
+    local_node_id: &str,
+    remote: HlcTimestamp,
+    wall_time: Option<&str>,
+) -> Result<HlcTimestamp, Box<dyn std::error::Error + Send + Sync>> {
     let mut local_state = get_or_create_hlc_state(local_node_id);
 
     // Get wall time
@@ -271,15 +285,16 @@ fn hlc_merge(local_node_id: &str, remote: HlcTimestamp, wall_time: Option<&str>)
     let remote_dt = DateTime::parse_from_rfc3339(&remote.date_time)?.with_timezone(&Utc);
 
     // No need to do any more work if our date + counter is same or higher
-    if remote_dt < local_state.date_time ||
-       (remote_dt == local_state.date_time && remote.counter <= local_state.counter) {
+    if remote_dt < local_state.date_time
+        || (remote_dt == local_state.date_time && remote.counter <= local_state.counter)
+    {
         return Ok(HlcTimestamp::from_state(&local_state));
     }
 
     // Assert the node id - matching Dart check
     if local_node_id == remote.node_id {
         return Err(Box::new(HlcError::DuplicateNode {
-            node_id: local_node_id.to_string()
+            node_id: local_node_id.to_string(),
         }));
     }
 
@@ -287,7 +302,7 @@ fn hlc_merge(local_node_id: &str, remote: HlcTimestamp, wall_time: Option<&str>)
     let drift = remote_dt.signed_duration_since(wall_time);
     if drift.num_minutes() > MAX_DRIFT_MINUTES {
         return Err(Box::new(HlcError::ClockDrift {
-            drift_minutes: drift.num_minutes()
+            drift_minutes: drift.num_minutes(),
         }));
     }
 
@@ -373,3 +388,7 @@ fn hlc_increment_simple(node_id: &str) -> HlcTimestamp {
 fn hlc_merge_simple(local_node_id: &str, remote: HlcTimestamp) -> HlcTimestamp {
     hlc_merge(local_node_id, remote, None).unwrap_or_else(|_| hlc_now(local_node_id))
 }
+
+// Include unit tests module
+#[cfg(test)]
+mod hlc_tests;

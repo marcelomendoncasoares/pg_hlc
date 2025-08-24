@@ -25,6 +25,11 @@ chrono = { version = "0.4", features = ["serde"] }
 
 [dev-dependencies]
 pgrx-tests = "=0.15.0"
+criterion = "0.5"
+
+[[bench]]
+name = "hlc_benchmarks"
+harness = false
 
 [profile.dev]
 panic = "unwind"
